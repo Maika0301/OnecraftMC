@@ -31,11 +31,28 @@ class Setup(unittest.TestCase):
     def test_settings(self):
         app.setup_files()
         self.assertIn("online-mode=true", (app.DATA / "server.properties").read_text())
+        self.assertIn("max-players=11000", (app.DATA / "server.properties").read_text().splitlines())
         geyser = self.plugins / "Geyser-Spigot/config.yml"
         self.assertIn("auth-type: floodgate", geyser.read_text())
         geyser.write_text("custom")
         app.setup_files()
         self.assertEqual(geyser.read_text(), "custom")
+
+    def test_existing_player_limit_migrated_once(self):
+        path = app.DATA / "server.properties"
+        old = b"# max-players=20\r\nmax-players=20\r\nserver-port=25577\r\n"
+        path.write_bytes(old)
+        app.setup_files()
+        self.assertEqual(path.read_bytes(), old.replace(b"\nmax-players=20", b"\nmax-players=11000"))
+        path.write_bytes(old)
+        app.setup_files()
+        self.assertEqual(path.read_bytes(), old)
+
+    def test_missing_player_limit(self):
+        path = app.DATA / "server.properties"
+        path.write_bytes(b"white-list=true")
+        app.setup_files()
+        self.assertEqual(path.read_bytes(), b"white-list=true\nmax-players=11000\n")
 
     def test_github(self):
         for name, (repo, tag) in app.GITHUB.items():

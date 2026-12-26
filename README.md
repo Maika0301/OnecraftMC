@@ -65,7 +65,8 @@ Towny 0.103.3.0 と SiegeWar 3.7.0 を使用します。EssentialsX 2.22.1 と V
 
 ## 管理とトラブル対応
 
-- ヒープ上限は 2 GB です。変更例は `RAM=4G bash start.sh` です。メモリ 4 GB のラズパイでは初期値から始めてください。最大人数の初期値 20 は処理能力の保証ではありません。
+- Java 版と統合版を合わせた参加上限は **11,000 人**（`max-players=11000`）です。既存サーバーは `stop` で停止し、`git pull --ff-only` の後で `./start.sh` を実行してください。更新後の初回だけ上限を 11,000 人に変更し、以降は手動設定を保持します。11,000 人での負荷試験は実施していません。
+- ヒープ上限は 2 GB です。変更例は `RAM=4G bash start.sh` です。メモリ 4 GB のラズパイでは初期値から始めてください。
 - 停止後に `server/` 全体を安全な場所にバックアップします。ワールド、銀行、権限、認証鍵を含むので公開しないでください。初回設定後は `server/server.properties`、`server/plugins/Towny/settings/config.yml`、`server/plugins/SiegeWar/config.yml` などの変更が保持されます。
 - 初回は `swa install` と `townyworld world toggle warallowed on` を実行し、再起動で反映します。失敗した場合は `server/logs/latest.log` を確認します。起動中の二重実行や無関係な既存フォルダーへの導入は中止されます。
 - `bash start.sh --prepare` は配布物の取得・検証のみ行います。取得先の障害、GitHub API 上限、配布形式変更では停止します。取得済みのバージョンと SHA-256 は `server/downloads.lock.json` に固定されます。検証に失敗したファイルは退避してから再試行します。

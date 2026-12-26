@@ -282,8 +282,27 @@ def initialize(command, timeout=1800):
 
 
 def setup_files():
-    if not (DATA / "server.properties").exists():
-        shutil.copyfile(ROOT / "server.properties.example", DATA / "server.properties")
+    properties = DATA / "server.properties"
+    template = ROOT / "server.properties.example"
+    migrated = DATA / ".player-limit-11000"
+    if not properties.exists():
+        shutil.copyfile(template, properties)
+    elif not migrated.exists():
+        # Migrate only the player limit, once. Preserve comments and line endings.
+        raw = properties.read_bytes()
+        limit = next(line for line in template.read_bytes().splitlines()
+                     if line.startswith(b"max-players="))
+        updated, count = re.subn(rb"(?m)^[ \t]*max-players(?:[ \t:=]+[^\r\n]*)?(?=\r?$)",
+                                 limit, raw)
+        if not count:
+            newline = b"\r\n" if b"\r\n" in raw else b"\n"
+            updated = raw.rstrip(b"\r\n") + newline + limit + newline
+        if updated != raw:
+            tmp = properties.with_suffix(".properties.tmp")
+            tmp.write_bytes(updated)
+            tmp.replace(properties)
+    if not migrated.exists():
+        migrated.touch()
     geyser = DATA / "plugins/Geyser-Spigot/config.yml"
     if not geyser.exists():
         atomic(geyser, GEYSER)
