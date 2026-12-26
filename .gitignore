@@ -1,0 +1,10 @@
+/server/
+/.runtime/
+__pycache__/
+*.pyc
+*.jar
+*.log
+*.pem
+*.key
+.env
+.DS_Store
