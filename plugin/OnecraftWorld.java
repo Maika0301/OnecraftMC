@@ -33,11 +33,13 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
         "bottom", PatternType.STRIPE_BOTTOM, "middle", PatternType.STRIPE_MIDDLE,
         "left", PatternType.STRIPE_LEFT, "right", PatternType.STRIPE_RIGHT);
     private Atlas atlas;
+    private Crown crown;
     private NationPolitics politics;
     private FoundingLand land;
     private Arsenal arsenal;
 
     @Override public void onEnable() {
+        crown = new Crown(this);
         politics = new NationPolitics(this);
         getServer().getPluginManager().registerEvents(politics, this);
         atlas = new Atlas(this);
@@ -52,6 +54,7 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
             politics.audit();
             atlas.refresh();
         }, 100L, 600L);
+        Bukkit.getScheduler().runTask(this, () -> crown.start(land));
         getLogger().info("OnecraftWorld ready");
     }
 
@@ -67,6 +70,13 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void loaded(WorldLoadEvent event) { expand(event.getWorld()); }
+
+    boolean rules(Nation nation, UUID id) {
+        return nation != null && nation.hasCapital() && nation.getKing() != null
+            && (id.equals(nation.getKing().getUUID()) || (crown != null && crown.coKing(nation, id)));
+    }
+
+    boolean managed(Nation nation) { return crown != null && crown.managed(nation); }
 
     String ideology(Nation nation) { return politics.current(nation).label; }
 
@@ -194,7 +204,7 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
         String key = "flags." + nation.getUUID();
         String current = getConfig().getString(key);
         if (args.length >= 2 && args[0].equalsIgnoreCase("set")) {
-            if (!player.getUniqueId().equals(nation.getKing().getUUID())) {
+            if (!rules(nation, player.getUniqueId())) {
                 player.sendMessage("国旗の変更は国王だけが行えます。");
                 return;
             }
@@ -231,6 +241,7 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         switch (command.getName()) {
+            case "occrown" -> crown.command(sender, args);
             case "ocideology" -> politics.command(sender, args);
             case "ocnews" -> newspaper(sender, args);
             case "ocweapons" -> arsenal.help(sender);

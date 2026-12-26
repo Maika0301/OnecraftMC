@@ -77,8 +77,7 @@ final class NationPolitics implements Listener {
                 + "\n/ideology set 民主主義 ｜ /ideology clear ｜ /ideology show 国名");
             return;
         }
-        if (!(sender instanceof Player player) || own == null || !own.hasCapital() || own.getKing() == null
-                || !player.getUniqueId().equals(own.getKing().getUUID())) {
+        if (!(sender instanceof Player player) || !plugin.rules(own, player.getUniqueId())) {
             sender.sendMessage("自国の主義を変更できるのは国王だけです。");
             return;
         }

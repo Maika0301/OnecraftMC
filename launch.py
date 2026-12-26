@@ -1,5 +1,6 @@
 """First-run installer and launcher for an isolated Paper server. Python stdlib only."""
 import argparse
+import admins
 import fcntl
 import hashlib
 import json
@@ -378,6 +379,8 @@ world-settings:
 def main():
     parser = argparse.ArgumentParser(description="OnecraftMC | Paper 26.3 サーバー")
     parser.add_argument("--prepare", action="store_true", help="Java と配布物の取得・検証のみ。サーバーは起動しません")
+    parser.add_argument("--onecraft-admins", action="store_true",
+                        help="Nyam_C と masato_boy を OP にして管理国家を作成（初回のみ）")
     args = parser.parse_args()
     if sys.version_info < (3, 9):
         raise ValueError("Python 3.9 以上が必要です")
@@ -406,6 +409,7 @@ def main():
                    "-Dfile.encoding=UTF-8", "-jar", "paper.jar", "--nogui"]
         if not (DATA / ".initialized").exists():
             initialize(command)
+        admins.prepare(DATA, args.onecraft_admins, download, atomic)
         log("Java 25565/TCP | Bedrock 19132/TCP+UDP（初期値）| 停止は stop")
         os.chdir(DATA)
         os.set_inheritable(lock.fileno(), True)

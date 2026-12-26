@@ -1,9 +1,12 @@
 name: OnecraftWorld
-version: '1.2.0'
+version: '1.3.0'
 main: mc.onecraft.OnecraftWorld
 api-version: '26.3'
 depend: [Towny, SiegeWar, squaremap]
 commands:
+  occrown:
+    description: 共同国王の確認と Towny 代表の交代
+    aliases: [crown]
   ocideology:
     description: 国家の主義を確認・選択します
     aliases: [ideology]

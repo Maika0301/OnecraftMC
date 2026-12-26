@@ -29,18 +29,18 @@ final class FoundingLand implements Listener {
     void found(Nation nation) {
         String path = "land." + nation.getCapital().getUUID();
         if (plugin.getConfig().getString(path + ".size") == null) {
-            plugin.getConfig().set(path + ".size", LandPlan.Size.draw(random).name());
+            plugin.getConfig().set(path + ".size", (plugin.managed(nation) ? LandPlan.Size.LARGE : LandPlan.Size.draw(random)).name());
         }
         plugin.getConfig().set("founders." + nation.getUUID(), path);
         plugin.saveConfig();
-        begin(nation);
+        begin(nation, null);
     }
 
     @EventHandler public void joined(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Nation n = TownyAPI.getInstance().getNation(player);
-            if (n != null && player.getUniqueId().equals(n.getKing().getUUID())) begin(n);
+            if (plugin.rules(n, player.getUniqueId())) begin(n, player);
         }, 40L);
     }
 
@@ -58,30 +58,42 @@ final class FoundingLand implements Listener {
         }
         var size = LandPlan.Size.valueOf(plugin.getConfig().getString(path + ".size"));
         player.sendMessage("新領土の規模は「" + size.title + "」。場所はまだ確定していません。");
-        if (player.getUniqueId().equals(n.getKing().getUUID())) begin(n);
+        if (plugin.rules(n, player.getUniqueId())) begin(n, player);
     }
 
-    private void begin(Nation n) {
+    private void begin(Nation n, Player requestedBy) {
         var cfg = plugin.getConfig();
         String path = cfg.getString("founders." + n.getUUID());
         if (path == null || cfg.getString(path + ".result") != null || busy.contains(n.getUUID())) return;
         if (System.currentTimeMillis() < retryAt.getOrDefault(n.getUUID(), 0L)) return;
-        Player king = Bukkit.getPlayer(n.getKing().getUUID());
-        if (king == null) return;
+        Player king = requestedBy != null ? requestedBy : Bukkit.getPlayer(n.getKing().getUUID());
+        if (king == null && !plugin.managed(n)) return;
         if (!path.equals("land." + n.getCapital().getUUID())) {
-            king.sendMessage("建国時の首都が変更されています。運営に連絡してください。");
+            tell(king, "建国時の首都が変更されています。運営に連絡してください。");
             return;
         }
         var size = LandPlan.Size.valueOf(cfg.getString(path + ".size"));
         World world = Bukkit.getWorlds().get(0);
         var tw = TownyAPI.getInstance().getTownyWorld(world);
         if (tw == null || !tw.isClaimable()) {
-            king.sendMessage("メインワールドで領土の取得が許可されていません。");
+            tell(king, "メインワールドで領土の取得が許可されていません。");
             return;
         }
-        king.sendMessage("§a新領土は「" + size.title + "」です。空き地を探しています。");
+        tell(king, "§a新領土は「" + size.title + "」です。空き地を探しています。");
         busy.add(n.getUUID());
         new Search(n, king, world, path, size).next();
+    }
+
+    private void tell(Player player, String message) {
+        if (player != null) player.sendMessage(message);
+        else plugin.getLogger().info(Rules.plain(message.replaceAll("§.", "")));
+    }
+
+    static boolean dry(World world, LandPlan plan) {
+        var ground = world.getHighestBlockAt(plan.blockX(), plan.blockZ(), HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        var type = ground.getType();
+        return type.isSolid() && !ground.isLiquid() && type != Material.MAGMA_BLOCK
+            && type != Material.CACTUS && type != Material.POWDER_SNOW;
     }
 
     private final class Search {
@@ -103,8 +115,8 @@ final class FoundingLand implements Listener {
         }
 
         boolean valid() {
-            return king.isOnline() && TownyAPI.getInstance().getNation(king) == nation
-                && nation.getCapital() == town && king.getUniqueId().equals(nation.getKing().getUUID())
+            return TownyAPI.getInstance().getNation(nation.getUUID()) == nation && nation.getCapital() == town
+                && (king == null ? plugin.managed(nation) : king.isOnline() && plugin.rules(nation, king.getUniqueId()))
                 && plugin.getConfig().getString(path + ".result") == null;
         }
 
@@ -113,7 +125,7 @@ final class FoundingLand implements Listener {
             if (remaining-- <= 0 || SiegeWarAPI.hasActiveSiege(town)) {
                 busy.remove(nation.getUUID());
                 retryAt.put(nation.getUUID(), System.currentTimeMillis() + 60000);
-                king.sendMessage("新領土を確保できませんでした。包囲中は取得できません。1分後に /ocland で同じ規模のまま再探索できます。");
+                tell(king, "新領土を確保できませんでした。包囲中は取得できません。1分後に /ocland で同じ規模のまま再探索できます。");
                 return;
             }
             var spawn = world.getSpawnLocation();
@@ -129,10 +141,10 @@ final class FoundingLand implements Listener {
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     try {
                         if (!valid()) { busy.remove(nation.getUUID()); return; }
-                        if (error != null || chunk == null || !chunk.isLoaded() || !dry(plan) || !claim(plan)) later();
+                        if (error != null || chunk == null || !chunk.isLoaded() || !dry(world, plan) || !claim(plan)) later();
                     } catch (RuntimeException ex) {
                         busy.remove(nation.getUUID());
-                        king.sendMessage("領土処理に失敗しました。運営に連絡してください。");
+                        tell(king, "領土処理に失敗しました。運営に連絡してください。");
                         throw ex;
                     }
                 });
@@ -140,13 +152,6 @@ final class FoundingLand implements Listener {
         }
 
         void later() { Bukkit.getScheduler().runTaskLater(plugin, this::next, 2L); }
-
-        boolean dry(LandPlan plan) {
-            var ground = world.getHighestBlockAt(plan.blockX(), plan.blockZ(), HeightMap.MOTION_BLOCKING_NO_LEAVES);
-            var type = ground.getType();
-            return type.isSolid() && !ground.isLiquid() && type != Material.MAGMA_BLOCK
-                && type != Material.CACTUS && type != Material.POWDER_SNOW;
-        }
 
         List<Rules.Cell> vacant(LandPlan plan) {
             return plan.plots(c -> !new WorldCoord(world, c.x(), c.z()).hasTownBlock());
@@ -195,14 +200,14 @@ final class FoundingLand implements Listener {
                 busy.remove(nation.getUUID());
                 retryAt.remove(nation.getUUID());
                 if (owned != coords.size()) {
-                    king.sendMessage("領土登録が一部未完了です。運営に連絡してください。");
+                    tell(king, "領土登録が一部未完了です。運営に連絡してください。");
                     plugin.getLogger().warning("Towny grant incomplete " + town.getUUID() + " " + description + " " + owned);
                 }
             }
             if (coords.stream().anyMatch(c -> c.getTownOrNull() != town)) return true;
             plugin.getConfig().set(path + ".result", description);
             plugin.saveConfig();
-            king.sendMessage("§a新領土を確保しました！ " + description + " §7/ocland");
+            tell(king, "§a新領土を確保しました！ " + description + " §7/ocland");
             plugin.landGranted(nation, plan);
             return true;
         }
