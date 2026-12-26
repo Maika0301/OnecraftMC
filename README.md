@@ -59,6 +59,16 @@ Towny の国王は首都の町長 1 人です。初回は Nyam_C が代表を務
 
 1.7.2 は古いため実験的な扱いです。認証、表示、ブロック置換、チャットや戦闘に差が生じる場合があります。戦争に参加する場合は、旗が使える新しいクライアントを推奨します。サーバー側の戦闘仕様は 26.3 です。統合版は初回に取得する [Geyser の対応表](https://geysermc.org/download/) が基準です。将来の 26.x や Snapshot の互換性は保証されません。
 
+## ゲーム機からフレンド経由で参加
+
+MCXboxBroadcast を Geyser の拡張機能として自動導入します。既存サーバーも停止後に `git pull --ff-only` と `./start.sh` を実行すれば、自動的に公式 GitHub の最新版を SHA-256 で検証して `server/plugins/Geyser-Spigot/extensions/MCXboxBroadcastExtension.jar` に配置します。以降は固定された配布物を使い、手動で JAR をダウンロードする必要はありません。初回のワールド生成・SiegeWar 設定中は拡張機能を読み込まず、通常起動から有効になります。
+
+1. 初回のログに表示される Microsoft の認証先とコードを確認し、運営用の Microsoft/Xbox アカウントで認証します。コード・認証データはチャットや GitHub で公開しないでください。認証データはローカルの `server/` に保存されます。
+2. Xbox ゲーマータグを参加者に知らせます。初期設定ではフレンド申請が自動承認されます。
+3. Nintendo Switch・PlayStation・Xbox などの参加者は、そのアカウントをフレンドに追加し、Minecraft のフレンドのワールド一覧からサーバーに参加します。アカウントと各機種のオンラインマルチプレイ権限が必要です。
+
+参加許可リストは従来どおりです。参加許可リストが有効な場合は、統合版プレイヤーを `fwhitelist add XboxName` で登録してください。フレンドリストに追加しても許可リストには自動登録されません。コンソールからの実際の参加は未検証です。MCXboxBroadcast は非公式の外部拡張機能で、開発元はアカウント制限の可能性を説明しています。公式の案内は [Geyser のゲーム機向け接続方法](https://geysermc.org/wiki/geyser/using-geyser-with-consoles/) と [MCXboxBroadcast](https://github.com/MCXboxBroadcast/Broadcaster) を参照してください。
+
 ## 最初の国を作る
 
 Towny 0.103.3.0 と SiegeWar 3.7.0 を使用します。EssentialsX 2.22.1 と VaultUnlocked 2.21.1 でゲーム内の資金を管理します。新規プレイヤーの所持金は 5,000、町と国の基本維持費は 0 です。スポーン保護と既存の町から離れ、未領有地で始めてください。

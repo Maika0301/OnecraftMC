@@ -32,6 +32,7 @@ GITHUB = {
     "EssentialsX": ("EssentialsX/Essentials", "2.22.1"),
 }
 BRIDGES = {"Geyser-Spigot": "geyser", "floodgate-spigot": "floodgate"}
+CONSOLE_EXTENSION = "MCXboxBroadcastExtension"
 EULA = "https://aka.ms/MinecraftEULA"
 DAYS = "monday,tuesday,wednesday,thursday,friday,saturday,sunday"
 GEYSER = """bedrock:
@@ -98,6 +99,8 @@ def github(repo, tag, pattern):
 
 
 def resolve(name):
+    if name == CONSOLE_EXTENSION:
+        return github("MCXboxBroadcast/Broadcaster", None, r"MCXboxBroadcastExtension\.jar")
     if name == "squaremap":
         release = download("https://api.modrinth.com/v2/version/6wmZVQBO")
         if (release["project_id"] != "PFb7ZqK6" or "26.3" not in release["game_versions"]
@@ -125,7 +128,7 @@ def resolve(name):
     return github(repo, tag, prefix + r"(?:[-_]v?" + re.escape(tag) + r")?(?:-bukkit)?\.jar")
 
 
-def install(path, info):
+def install(path, info, *, extension=False):
     algorithm = "sha512" if "sha512" in info else "sha256"
     digest = info[algorithm]
     if (len(digest) != hashlib.new(algorithm).digest_size * 2
@@ -144,7 +147,10 @@ def install(path, info):
             raise ValueError(f"{path.name} の {algorithm} が一致しません")
         if path.suffix == ".jar":
             with zipfile.ZipFile(tmp) as jar:
-                if path.name != "paper.jar" and not {"plugin.yml", "paper-plugin.yml"}.intersection(jar.namelist()):
+                if extension:
+                    if "extension.yml" not in jar.namelist():
+                        raise ValueError(path.name + " は Geyser 拡張機能ではありません")
+                elif path.name != "paper.jar" and not {"plugin.yml", "paper-plugin.yml"}.intersection(jar.namelist()):
                     raise ValueError(path.name + " はサーバー用プラグインではありません")
         tmp.replace(path)
     finally:
@@ -161,6 +167,34 @@ def jars():
             pins[name] = resolve(name)
         install(path, pins[name])
         atomic(record, json.dumps(pins, indent=2) + "\n")
+
+
+def console_friends(activate):
+    """Fetch once, then install inside Geyser after the bootstrap server stops."""
+    record = DATA / "console-extension.lock.json"
+    filename = CONSOLE_EXTENSION + ".jar"
+    live = DATA / "plugins/Geyser-Spigot/extensions" / filename
+    staged = CACHE / "console-extension" / filename
+    info = json.loads(record.read_text()) if record.exists() else resolve(CONSOLE_EXTENSION)
+    if live.exists():
+        install(live, info, extension=True)
+        atomic(record, json.dumps(info, indent=2) + "\n")
+    else:
+        install(staged, info, extension=True)
+        # Persist the verified release before moving it into the live extension folder.
+        atomic(record, json.dumps(info, indent=2) + "\n")
+        if activate:
+            live.parent.mkdir(parents=True, exist_ok=True)
+            tmp = live.with_suffix(".part")
+            try:
+                shutil.copyfile(staged, tmp)
+                if sha(tmp) != info["sha256"]:
+                    raise ValueError("Geyser 拡張機能の配置中に SHA-256 が不一致になりました")
+                tmp.replace(live)
+            finally:
+                tmp.unlink(missing_ok=True)
+    if activate:
+        log("フレンド参加用 MCXboxBroadcast を導入済み。初回はコンソールの認証案内に従ってください。")
 
 
 def java25():
@@ -401,6 +435,7 @@ def main():
         java = java25()
         jars()
         if args.prepare:
+            console_friends(activate=False)
             log("取得・検証が完了しました")
             return
         setup_files()
@@ -409,6 +444,7 @@ def main():
                    "-Dfile.encoding=UTF-8", "-jar", "paper.jar", "--nogui"]
         if not (DATA / ".initialized").exists():
             initialize(command)
+        console_friends(activate=True)
         admins.prepare(DATA, args.onecraft_admins, download, atomic)
         log("Java 25565/TCP | Bedrock 19132/TCP+UDP（初期値）| 停止は stop")
         os.chdir(DATA)

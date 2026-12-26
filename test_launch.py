@@ -75,6 +75,51 @@ class Setup(unittest.TestCase):
             for name in app.BRIDGES:
                 self.assertTrue(app.resolve(name)["url"].endswith("/2.1.0/builds/4/downloads/spigot"))
 
+    def test_console_extension(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("extension.yml", "id: mcxboxbroadcast")
+        name = app.CONSOLE_EXTENSION
+        asset = {"name": name + ".jar", "browser_download_url": "https://example.invalid/extension.jar",
+                 "digest": "sha256:" + app.hashlib.sha256(buf.getvalue()).hexdigest()}
+        release = {"tag_name": "123", "assets": [asset, {"name": "MCXboxBroadcastStandalone.jar"}]}
+        live = self.plugins / "Geyser-Spigot/extensions" / (name + ".jar")
+        calls = []
+
+        def transfer(url, path=None):
+            calls.append(url)
+            if path is None:
+                self.assertEqual(url, "https://api.github.com/repos/MCXboxBroadcast/Broadcaster/releases/latest")
+                return release
+            self.assertEqual(url, asset["browser_download_url"])
+            path.write_bytes(buf.getvalue())
+
+        with patch.object(app, "download", side_effect=transfer):
+            app.console_friends(activate=False)
+            self.assertEqual(len(calls), 2)
+            self.assertFalse(live.exists())  # No Microsoft sign-in during the first world bootstrap.
+        with patch.object(app, "download", side_effect=AssertionError("no network")):
+            app.console_friends(activate=True)
+            app.console_friends(activate=True)
+            self.assertEqual(live.read_bytes(), buf.getvalue())
+            live.write_bytes(b"wrong")
+            with self.assertRaises(ValueError):
+                app.console_friends(activate=True)
+            self.assertEqual(live.read_bytes(), b"wrong")
+
+    def test_console_extension_rejects_regular_plugin(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("plugin.yml", "name: not-an-extension")
+        info = dict(sha256=app.hashlib.sha256(buf.getvalue()).hexdigest(), version="mock",
+                    url="https://example.invalid/extension.jar")
+        with patch.object(app, "resolve", return_value=info), patch.object(
+                app, "download", side_effect=lambda url, out: out.write_bytes(buf.getvalue())):
+            with self.assertRaises(ValueError):
+                app.console_friends(activate=True)
+        self.assertFalse((app.DATA / "console-extension.lock.json").exists())
+        self.assertFalse((self.plugins / "Geyser-Spigot/extensions").exists())
+
     def test_map_package(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
