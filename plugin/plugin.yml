@@ -1,9 +1,12 @@
 name: OnecraftWorld
-version: '1.1.0'
+version: '1.2.0'
 main: mc.onecraft.OnecraftWorld
 api-version: '26.3'
 depend: [Towny, SiegeWar, squaremap]
 commands:
+  ocideology:
+    description: 国家の主義を確認・選択します
+    aliases: [ideology]
   ocland:
     description: 建国時の新領土の規模と中心座標を確認します
   ocflag:

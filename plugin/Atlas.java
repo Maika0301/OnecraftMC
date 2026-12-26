@@ -73,7 +73,8 @@ final class Atlas {
                     cells.add(new Rules.Cell(block.getX(), block.getZ()));
                 if (cells.isEmpty()) continue;
                 Nation country = town.getNationOrNull();
-                String state = country == null ? "独立都市" : Rules.html(country.getName());
+                String state = country == null ? "独立都市" : Rules.html(country.getName())
+                    + " ／ " + plugin.ideology(country);
                 String label = "<b>" + Rules.html(town.getName()) + "</b> ／ " + state
                     + (town.isConquered() ? "（占領下）" : "");
                 Color fill = plugin.color(country == null ? town : country);

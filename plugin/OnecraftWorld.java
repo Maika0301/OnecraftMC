@@ -33,10 +33,13 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
         "bottom", PatternType.STRIPE_BOTTOM, "middle", PatternType.STRIPE_MIDDLE,
         "left", PatternType.STRIPE_LEFT, "right", PatternType.STRIPE_RIGHT);
     private Atlas atlas;
+    private NationPolitics politics;
     private FoundingLand land;
     private Arsenal arsenal;
 
     @Override public void onEnable() {
+        politics = new NationPolitics(this);
+        getServer().getPluginManager().registerEvents(politics, this);
         atlas = new Atlas(this);
         land = new FoundingLand(this);
         getServer().getPluginManager().registerEvents(land, this);
@@ -45,7 +48,10 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(arsenal, this);
         arsenal.install();
         for (World world : Bukkit.getWorlds()) expand(world);
-        Bukkit.getScheduler().runTaskTimer(this, atlas::refresh, 100L, 600L);
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            politics.audit();
+            atlas.refresh();
+        }, 100L, 600L);
         getLogger().info("OnecraftWorld ready");
     }
 
@@ -61,6 +67,8 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void loaded(WorldLoadEvent event) { expand(event.getWorld()); }
+
+    String ideology(Nation nation) { return politics.current(nation).label; }
 
     Color color(Government owner) {
         String design = getConfig().getString("flags." + owner.getUUID());
@@ -223,6 +231,7 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         switch (command.getName()) {
+            case "ocideology" -> politics.command(sender, args);
             case "ocnews" -> newspaper(sender, args);
             case "ocweapons" -> arsenal.help(sender);
             case "ocland" -> {
