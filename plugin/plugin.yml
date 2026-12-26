@@ -1,9 +1,11 @@
 name: OnecraftWorld
-version: '1.0.0'
+version: '1.1.0'
 main: mc.onecraft.OnecraftWorld
 api-version: '26.3'
 depend: [Towny, SiegeWar, squaremap]
 commands:
+  ocland:
+    description: 建国時の新領土の規模と中心座標を確認します
   ocflag:
     description: 国王が国旗を決め、国民が旗を染めます
     aliases: [nationflag]

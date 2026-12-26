@@ -23,6 +23,22 @@ public class RulesTest {
             }
             assert original.equals(rebuilt);
         }
-        System.out.println("Victory, newspaper, escaping and 200 claim layouts passed");
+        int[] draws = new int[3];
+        for (int i = 0; i < 3000; i++) {
+            var size = LandPlan.Size.draw(random);
+            draws[size.ordinal()]++;
+            var plan = LandPlan.pick(size, 16, -310, 113, random);
+            double distance = Math.hypot(plan.blockX() + 310, plan.blockZ() - 113);
+            assert distance >= 512 && distance <= 8192;
+            var cells = plan.plots(c -> true);
+            assert cells.size() == new int[]{9,25,49}[size.ordinal()];
+            assert new HashSet<>(cells).size() == plan.count();
+            assert cells.contains(new Rules.Cell(plan.x(), plan.z()));
+            var occupied = cells.get(random.nextInt(cells.size()));
+            assert plan.plots(c -> !c.equals(occupied)).isEmpty();
+            assert LandPlan.pick(size, 16, 0, 0, random).size() == plan.size();
+        }
+        for (int n : draws) assert n > 850 && n < 1150;
+        System.out.println("Victory, newspaper, escaping, 200 claim layouts and 3000 land draws passed " + Arrays.toString(draws));
     }
 }

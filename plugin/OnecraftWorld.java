@@ -33,10 +33,13 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
         "bottom", PatternType.STRIPE_BOTTOM, "middle", PatternType.STRIPE_MIDDLE,
         "left", PatternType.STRIPE_LEFT, "right", PatternType.STRIPE_RIGHT);
     private Atlas atlas;
+    private FoundingLand land;
     private Arsenal arsenal;
 
     @Override public void onEnable() {
         atlas = new Atlas(this);
+        land = new FoundingLand(this);
+        getServer().getPluginManager().registerEvents(land, this);
         arsenal = new Arsenal(this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(arsenal, this);
@@ -106,7 +109,17 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void founding(NewNationEvent event) {
-        Bukkit.getScheduler().runTask(this, () -> publish("建国速報", Rules.plain(event.getNation().getName()) + " が誕生しました。"));
+        Bukkit.getScheduler().runTask(this, () -> {
+            Nation nation = event.getNation();
+            if (TownyAPI.getInstance().getNation(nation.getUUID()) != nation) return;
+            publish("建国速報", Rules.plain(nation.getName()) + " が誕生しました。");
+            land.found(nation);
+        });
+    }
+
+    void landGranted(Nation nation, LandPlan plan) {
+        publish("領土速報", Rules.plain(nation.getName()) + " が新領土を獲得！ " + plan.dimensions());
+        atlas.refresh();
     }
 
     private void publish(String heading, String body) {
@@ -212,6 +225,10 @@ public final class OnecraftWorld extends JavaPlugin implements Listener {
         switch (command.getName()) {
             case "ocnews" -> newspaper(sender, args);
             case "ocweapons" -> arsenal.help(sender);
+            case "ocland" -> {
+                if (sender instanceof Player player) land.show(player);
+                else sender.sendMessage("ゲーム内で実行してください。");
+            }
             case "ocflag" -> {
                 if (sender instanceof Player player) flag(player, args);
                 else sender.sendMessage("ゲーム内で実行してください。");
