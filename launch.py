@@ -76,8 +76,8 @@ def download(url, target=None):
             time.sleep(2 ** attempt)
 
 
-def sha(path):
-    digest = hashlib.sha256()
+def sha(path, algorithm="sha256"):
+    digest = hashlib.new(algorithm)
     with path.open("rb") as f:
         for buf in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(buf)
@@ -97,6 +97,13 @@ def github(repo, tag, pattern):
 
 
 def resolve(name):
+    if name == "squaremap":
+        release = download("https://api.modrinth.com/v2/version/6wmZVQBO")
+        if (release["project_id"] != "PFb7ZqK6" or "26.3" not in release["game_versions"]
+                or "paper" not in release["loaders"]):
+            raise ValueError("squaremap の対象バージョンまたはプラットフォームが違います")
+        item, = [f for f in release["files"] if f["primary"] and f["filename"].endswith(".jar")]
+        return dict(url=item["url"], version=release["version_number"], sha512=item["hashes"]["sha512"])
     if name == "paper":
         builds = download("https://fill.papermc.io/v3/projects/paper/versions/26.3/builds")
         stable = [b for b in builds if b["channel"] == "STABLE"]
@@ -118,11 +125,13 @@ def resolve(name):
 
 
 def install(path, info):
-    digest = info["sha256"]
-    if not re.fullmatch("[0-9a-f]{64}", digest):
-        raise ValueError(f"{path.name} の配布元 SHA-256 がありません")
+    algorithm = "sha512" if "sha512" in info else "sha256"
+    digest = info[algorithm]
+    if (len(digest) != hashlib.new(algorithm).digest_size * 2
+            or not re.fullmatch("[0-9a-f]+", digest)):
+        raise ValueError(f"{path.name} の配布元 {algorithm} がありません")
     if path.exists():
-        if sha(path) != digest:
+        if sha(path, algorithm) != digest:
             raise ValueError(f"{path} が記録と違います。退避して再実行してください")
         return
     log(f'{path.name} {info["version"]} をダウンロード中')
@@ -130,8 +139,8 @@ def install(path, info):
     tmp = path.with_suffix(".part")
     try:
         download(info["url"], tmp)
-        if sha(tmp) != digest:
-            raise ValueError(f"{path.name} の SHA-256 が一致しません")
+        if sha(tmp, algorithm) != digest:
+            raise ValueError(f"{path.name} の {algorithm} が一致しません")
         if path.suffix == ".jar":
             with zipfile.ZipFile(tmp) as jar:
                 if path.name != "paper.jar" and not {"plugin.yml", "paper-plugin.yml"}.intersection(jar.namelist()):
@@ -144,7 +153,7 @@ def install(path, info):
 def jars():
     record = DATA / "downloads.lock.json"
     pins = json.loads(record.read_text()) if record.exists() else {}
-    for name in ["paper", *GITHUB, *BRIDGES]:
+    for name in ["paper", *GITHUB, *BRIDGES, "squaremap"]:
         folder = DATA if name == "paper" else DATA / "plugins"
         path = folder / (name + ".jar")
         if name not in pins:
@@ -154,20 +163,22 @@ def jars():
 
 
 def java25():
-    local = CACHE / "jre/bin/java"
+    local = CACHE / "jdk/bin/java"
     for exe in [shutil.which("java"), str(local)]:
         if not exe or not os.access(exe, os.X_OK):
             continue
         result = subprocess.run([exe, "-version"], capture_output=True, text=True)
         if result.returncode == 0 and re.search(r'version "25[.+"-]', result.stderr + result.stdout):
-            return str(Path(exe).resolve())
+            check = subprocess.run([exe, "com.sun.tools.javac.Main", "-version"], capture_output=True)
+            if check.returncode == 0:
+                return str(Path(exe).resolve())
     arch = {"x86_64": "x64", "aarch64": "aarch64", "arm64": "aarch64"}.get(platform.machine())
     if not arch or platform.system() != "Linux" or Path("/etc/alpine-release").exists():
-        raise ValueError("この環境では Java 25 を手動導入してください")
+        raise ValueError("この環境では JDK 25 を手動導入してください")
     if not hasattr(tarfile, "data_filter"):
         raise ValueError("Python のセキュリティ更新、または Java 25 の導入が必要です")
     info = github("adoptium/temurin25-binaries", None,
-                  rf"OpenJDK25U-jre_{arch}_linux_hotspot_[0-9._]+\.tar\.gz")
+                  rf"OpenJDK25U-jdk_{arch}_linux_hotspot_[0-9._]+\.tar\.gz")
     with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
         dest = Path(tmp)
         archive = dest / "temurin.tar.gz"
@@ -178,6 +189,48 @@ def java25():
         subprocess.run([java, "-version"], check=True)
         java.parents[1].rename(local.parents[1])
     return str(local)
+
+
+def build_plugin(java):
+    source = ROOT / "plugin"
+    sources = sorted(source.glob("*.java"))
+    descriptor = source / "plugin.yml"
+    destination = DATA / "plugins/OnecraftWorld.jar"
+    stamp = DATA / ".OnecraftWorld.json"
+    fingerprint = hashlib.sha256()
+    for path in [descriptor, *sources, DATA / "downloads.lock.json"]:
+        fingerprint.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    version = fingerprint.hexdigest()
+    if destination.is_file() and stamp.is_file():
+        saved = json.loads(stamp.read_text())
+        if saved["jar"] != sha(destination):
+            raise ValueError(f"{destination} が変更されています。退避してから起動してください")
+        if saved["version"] == version:
+            return
+    elif destination.exists():
+        raise ValueError(f"管理外の {destination} を退避してください")
+
+    log("Paper のライブラリを準備して OnecraftWorld をビルド中")
+    subprocess.run([java, "-Dpaperclip.patchonly=true", "-jar", "paper.jar"], cwd=DATA, check=True)
+    classpath = [DATA / "plugins" / name for name in ("Towny.jar", "SiegeWar.jar", "squaremap.jar")]
+    classpath.extend(sorted((DATA / "libraries").rglob("*.jar")))
+    classpath.extend(sorted((DATA / "versions").rglob("*.jar")))
+    with tempfile.TemporaryDirectory(dir=CACHE) as temp:
+        classes = Path(temp) / "classes"
+        classes.mkdir()
+        subprocess.run([java, "-Xmx512m", "com.sun.tools.javac.Main", "-proc:none",
+                        "-encoding", "UTF-8", "-classpath", os.pathsep.join(map(str, classpath)),
+                        "-d", str(classes), *map(str, sources)], check=True)
+        if not (classes / "mc/onecraft/OnecraftWorld.class").is_file():
+            raise ValueError("OnecraftWorld のビルドに失敗しました")
+        output = Path(temp) / "OnecraftWorld.jar"
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as jar:
+            jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\npaperweight-mappings-namespace: mojang\r\n\r\n")
+            jar.write(descriptor, "plugin.yml")
+            for path in sorted(classes.rglob("*.class")):
+                jar.write(path, path.relative_to(classes).as_posix())
+        output.replace(destination)
+        atomic(stamp, json.dumps(dict(version=version, jar=sha(destination))))
 
 
 def accept():
@@ -303,6 +356,20 @@ def setup_files():
             tmp.replace(properties)
     if not migrated.exists():
         migrated.touch()
+    squaremap = DATA / "plugins/squaremap/config.yml"
+    if not squaremap.exists():
+        atomic(squaremap, """config-version: 3
+settings:
+  web-address: "http://127.0.0.1:8080"
+  internal-webserver:
+    enabled: true
+    bind: "127.0.0.1"
+    port: 8080
+world-settings:
+  default:
+    player-tracker:
+      enabled: false
+""")
     geyser = DATA / "plugins/Geyser-Spigot/config.yml"
     if not geyser.exists():
         atomic(geyser, GEYSER)
@@ -334,6 +401,7 @@ def main():
             log("取得・検証が完了しました")
             return
         setup_files()
+        build_plugin(java)
         command = [java, "-Xms512M", "-Xmx" + ram, "-Duser.timezone=Asia/Tokyo",
                    "-Dfile.encoding=UTF-8", "-jar", "paper.jar", "--nogui"]
         if not (DATA / ".initialized").exists():
@@ -349,5 +417,5 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         sys.exit(130)
-    except (OSError, ValueError, RuntimeError, KeyError, tarfile.TarError, zipfile.BadZipFile) as err:
+    except (subprocess.CalledProcessError, OSError, ValueError, RuntimeError, KeyError, tarfile.TarError, zipfile.BadZipFile) as err:
         sys.exit(f"[OnecraftMC] {err}")

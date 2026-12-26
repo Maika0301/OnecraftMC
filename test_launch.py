@@ -75,6 +75,29 @@ class Setup(unittest.TestCase):
             for name in app.BRIDGES:
                 self.assertTrue(app.resolve(name)["url"].endswith("/2.1.0/builds/4/downloads/spigot"))
 
+    def test_map_package(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("plugin.yml", "name: squaremap")
+        file = dict(primary=True, filename="squaremap.jar", url="https://example.invalid/map.jar",
+                    hashes={"sha512": app.hashlib.sha512(buf.getvalue()).hexdigest()})
+        release = dict(project_id="PFb7ZqK6", game_versions=["26.3"], loaders=["paper"],
+                       version_number="1.4.3", files=[file])
+        with patch.object(app, "download", return_value=release):
+            info = app.resolve("squaremap")
+            release["loaders"] = ["fabric"]
+            with self.assertRaises(ValueError):
+                app.resolve("squaremap")
+        with patch.object(app, "download", side_effect=lambda url, path: path.write_bytes(buf.getvalue())):
+            app.install(self.plugins / "squaremap.jar", info)
+        app.setup_files()
+        conf = self.plugins / "squaremap/config.yml"
+        self.assertIn('bind: "127.0.0.1"', conf.read_text())
+        self.assertIn("player-tracker:\n      enabled: false", conf.read_text())
+        conf.write_text("custom")
+        app.setup_files()
+        self.assertEqual(conf.read_text(), "custom")
+
     def test_corrupt(self):
         path = app.DATA / "invalid.jar"
         with patch.object(app, "download", side_effect=lambda url, out: out.write_bytes(b"wrong")):
@@ -94,7 +117,7 @@ class Setup(unittest.TestCase):
             app.jars()
         with patch.object(app, "download", side_effect=AssertionError("no network on restart")):
             app.jars()
-        self.assertEqual(len(json.loads((app.DATA / "downloads.lock.json").read_text())), 10)
+        self.assertEqual(len(json.loads((app.DATA / "downloads.lock.json").read_text())), 11)
 
     def test_first_boot(self):
         app.setup_files()

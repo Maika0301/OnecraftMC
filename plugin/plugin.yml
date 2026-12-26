@@ -1,0 +1,20 @@
+name: OnecraftWorld
+version: '1.0.0'
+main: mc.onecraft.OnecraftWorld
+api-version: '26.3'
+depend: [Towny, SiegeWar, squaremap]
+commands:
+  ocflag:
+    description: 国王が国旗を決め、国民が旗を染めます
+    aliases: [nationflag]
+  ocweapons:
+    description: 専用武器のレシピを表示します
+  ocatlas:
+    description: 世界地図の見方を表示します
+  ocnews:
+    description: 新聞を読む、または記事を発行します
+    aliases: [newspaper]
+permissions:
+  onecraft.editor:
+    description: 新聞に記事を掲載できます
+    default: op
